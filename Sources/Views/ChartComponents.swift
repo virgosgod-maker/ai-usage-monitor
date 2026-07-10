@@ -54,12 +54,12 @@ struct TokenUsageProgress: View {
                 .frame(width: 90, height: 90)
                 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("已用 \(formatTokens(tokenUsage.totalUsed))")
+                    Text("已用 \(formatCredits(tokenUsage.totalUsed))")
                         .font(.headline)
-                    Text("总量 \(formatTokens(tokenUsage.totalLimit))\(planName.isEmpty ? "" : " · \(planName)")")
+                    Text("总量 \(formatCredits(tokenUsage.totalLimit))\(planName.isEmpty ? "" : " · \(planName)")")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Text("剩余 \(formatTokens(remaining))")
+                    Text("剩余 \(formatCredits(remaining))")
                         .font(.callout)
                         .foregroundStyle(remaining < tokenUsage.totalLimit / 10 ? .red : .secondary)
                     
@@ -137,19 +137,20 @@ private struct InsightCard: View {
 // MARK: - Charts
 
 struct DailyCostChart: View {
-    let chartData: ChartData; let title: String
+    let chartData: ChartData; let title: String; let costPerCredit: Double; var showCredits: Bool = false
     var body: some View {
         GroupBox(title) {
             Chart {
                 ForEach(Array(chartData.sortedDays.enumerated()), id: \.offset) { _, e in
-                    BarMark(x: .value("日期", String(e.0.suffix(5))), y: .value("费用", e.1.cost))
+                    let value = showCredits ? e.1.credits : e.1.cost
+                    BarMark(x: .value("日期", String(e.0.suffix(5))), y: .value(showCredits ? "积分" : "费用", value))
                         .foregroundStyle(.blue.gradient)
                         .cornerRadius(3)
                 }
             }
             .chartYAxis {
                 AxisMarks(position: .leading) { v in
-                    AxisGridLine(); AxisValueLabel { Text("¥\(v.as(Double.self)?.formatted(.number.precision(.fractionLength(0))) ?? "0")") }
+                    AxisGridLine(); AxisValueLabel { Text("\(v.as(Double.self)?.formatted(.number.precision(.fractionLength(0))) ?? "0")") }
                 }
             }
             .frame(height: 180)
@@ -161,7 +162,7 @@ struct DailyCostChart: View {
 struct TokenUsageChart: View {
     let chartData: ChartData
     var body: some View {
-        GroupBox("每日积分消耗") {
+        GroupBox("每日Token消耗") {
             Chart {
                 ForEach(Array(chartData.sortedDays.enumerated()), id: \.offset) { _, e in
                     let m = Double(e.1.totalTokens) / 1_000_000
@@ -172,7 +173,7 @@ struct TokenUsageChart: View {
             }
             .chartYAxis {
                 AxisMarks(position: .leading) { v in
-                    AxisGridLine(); AxisValueLabel { Text("\(v.as(Double.self)?.formatted(.number.precision(.fractionLength(0))) ?? "0")M") }
+                    AxisGridLine(); AxisValueLabel { Text("\(v.as(Double.self)?.formatted(.number.precision(.fractionLength(0))) ?? "0")") }
                 }
             }
             .frame(height: 180)
@@ -182,7 +183,7 @@ struct TokenUsageChart: View {
 }
 
 struct ModelCostPieChart: View {
-    let chartData: ChartData; let title: String
+    let chartData: ChartData; let title: String; let costPerCredit: Double
     private let colors: [Color] = [.blue, .green, .orange, .red, .purple, .cyan, .pink, .yellow]
     
     var body: some View {
@@ -222,7 +223,7 @@ struct ModelCostPieChart: View {
 // MARK: - Daily Detail
 
 struct DailyDetailView: View {
-    let chartData: ChartData; let today: String; let yesterday: String
+    let chartData: ChartData; let today: String; let yesterday: String; let costPerCredit: Double; var showRMBCol: Bool = false
     private var rows: [(String, DayAggregate)] { Array(chartData.sortedDays.reversed()) }
     
     var body: some View {
@@ -230,6 +231,7 @@ struct DailyDetailView: View {
             VStack(spacing: 0) {
                 HStack {
                     Text("日期").frame(width: 56, alignment: .leading)
+                    if showRMBCol { Text("积分").frame(maxWidth: .infinity, alignment: .trailing) }
                     ForEach(["费用", "请求", "Hit", "Miss", "命中率", "输出", "总计"], id: \.self) { h in
                         Text(h).frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -244,6 +246,10 @@ struct DailyDetailView: View {
                     HStack {
                         Text(lbl(day)).frame(width: 56, alignment: .leading)
                             .foregroundStyle(day == today || day == yesterday ? .blue : .primary)
+                        if showRMBCol {
+                            Text(formatCredits(Int(data.credits))).frame(maxWidth: .infinity, alignment: .trailing)
+                                .foregroundStyle(data.credits > 0 ? .primary : .tertiary)
+                        }
                         Text(formatCost(data.cost)).frame(maxWidth: .infinity, alignment: .trailing)
                             .foregroundStyle(data.cost > 0 ? .primary : .tertiary)
                         Text("\(data.requests)").frame(maxWidth: .infinity, alignment: .trailing)
@@ -271,12 +277,12 @@ struct DailyDetailView: View {
 // MARK: - Model Detail
 
 struct ModelDetailView: View {
-    let modelEntries: [(String, ModelAggregate)]
+    let modelEntries: [(String, ModelAggregate)]; let costPerCredit: Double
     var body: some View {
         GroupBox("模型详情") {
             VStack(spacing: 8) {
                 ForEach(Array(modelEntries.enumerated()), id: \.offset) { _, e in
-                    ModelCard(name: e.0, data: e.1)
+                    ModelCard(name: e.0, data: e.1, costPerCredit: costPerCredit)
                 }
                 if modelEntries.isEmpty {
                     Text("暂无模型数据").foregroundStyle(.tertiary).frame(maxWidth: .infinity).padding(16)
@@ -287,7 +293,7 @@ struct ModelDetailView: View {
 }
 
 private struct ModelCard: View {
-    let name: String; let data: ModelAggregate
+    let name: String; let data: ModelAggregate; let costPerCredit: Double
     var body: some View {
         VStack(spacing: 10) {
             HStack {

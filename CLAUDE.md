@@ -1,0 +1,188 @@
+# AI Usage Monitor - 项目记忆
+
+## 项目概述
+
+macOS 菜单栏小工具，用于查看 MiMo 和 DeepSeek 的 AI 用量报告。
+
+- 平台：macOS 14.0+（Sonoma）
+- 语言：Swift 5.9 / SwiftUI
+- 构建：XcodeGen + Xcode
+- 原型参考：`/Users/mango/work/ai/code/clawd-on-desk/report/billing.js`
+
+## 项目结构
+
+```
+Sources/
+├── App.swift                          # 入口 @main
+├── AppDelegate.swift                  # 菜单栏、窗口管理
+├── Models/
+│   └── UsageModels.swift              # 数据模型、API 响应、辅助函数
+├── Services/
+│   ├── ConfigManager.swift            # 配置持久化（~/Library/Application Support/AIUsageMonitor/billing.txt）
+│   ├── NetworkService.swift           # MiMo/DeepSeek API 请求
+│   ├── NotificationManager.swift      # 费用预警通知
+│   └── RefreshManager.swift           # 自动刷新 + 活跃时段
+└── Views/
+    ├── MenuPopoverView.swift          # 菜单栏弹出菜单
+    ├── ReportView.swift               # 主报告窗口 + Tab 切换
+    ├── ReportViewModel.swift          # 报告数据加载
+    ├── ChartComponents.swift          # 图表、统计卡片、明细表
+    ├── LoginWebView.swift             # WKWebView 登录窗口
+    ├── ConfigEditorView.swift         # 配置编辑器
+    └── GlassTheme.swift               # 主题颜色
+```
+
+## API 接口
+
+### 1. MiMo 套餐每日消耗
+**端点：** `POST /api/v1/usage/token-plan/list?api-platform_ph={ph}`
+
+**请求体：** `{ "year": 2024, "month": 7 }`
+
+**响应字段：**
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `date` | String | 日期 "YYYY-MM-DD" |
+| `model` | String | 模型名（如 "mimo-v2.5"） |
+| `totalToken` | Int | 总 token 数 |
+| `inputHitToken` | Int | cache hit token 数 |
+| `inputMissToken` | Int | cache miss token 数 |
+| `outputToken` | Int | 输出 token 数 |
+| `requestCount` | Int | 请求次数 |
+| `consumedAmount` | String | 已消耗金额（MiMo Plan 不用此字段） |
+
+### 2. MiMo 积分使用情况
+**端点：** `GET /api/v1/tokenPlan/usage`
+
+**响应字段：**
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `limit` | Int | 套餐积分总量 |
+| `used` | Int | 已使用积分 |
+
+### 3. MiMo 按量计费每日消耗
+**端点：** `POST /api/v1/usage/detail/list?api-platform_ph={ph}`
+
+**请求体：** `{ "year": 2024, "month": 7 }`
+
+**响应字段：** 同 token-plan/list，但 `consumedAmount` 字段有效（直接使用）
+
+### 4. MiMo 账户余额
+**端点：** `GET /api/v1/balance`
+
+### 5. DeepSeek 用量
+**端点：** `GET /api/v0/usage/amount?month={mo}&year={y}`
+
+### 6. DeepSeek 余额
+**端点：** `GET /api/v0/users/get_user_summary`
+
+## 积分计算逻辑
+
+### 积分单价（Credits per token）
+
+| 模型 | Cache Hit | Cache Miss | Output |
+|------|-----------|------------|--------|
+| mimo-v2.5 | 2 Credits | 100 Credits | 200 Credits |
+| mimo-v2.5-pro | 2.5 Credits | 300 Credits | 600 Credits |
+
+**每日积分计算：**
+```swift
+dailyCredits = Σ(cacheHit × creditRate_hit + cacheMiss × creditRate_miss + output × creditRate_output)
+```
+
+### 积分→人民币换算
+
+```
+月费 = 年费 / 12
+月积分额度 = 年积分 / 12  （年积分来自 planCredits 配置）
+每积分单价 = 月费 / (月积分额度 × 1e8)
+
+已用费用 = 总积分 × 每积分单价
+日均费用 = 日均积分 × 每积分单价
+全月预估 = 日均费用 × 22（工作日）
+```
+
+### 套餐配置
+
+**年费（元/年）：**
+| 套餐 | 年费 |
+|------|------|
+| Lite | 411.84 |
+| Standard | 1045.44 |
+| Pro | 3474.24 |
+| Max | 6959.04 |
+
+**年积分额度（亿积分/年）：**
+| 套餐 | 年积分 |
+|------|--------|
+| Lite | 492 |
+| Standard | 1320 |
+| Pro | 4560 |
+| Max | 9840 |
+
+### 自动判断套餐
+
+如果用户未指定套餐，按以下逻辑自动判断：
+```swift
+// 将已用积分转为亿积分
+let currentCreditsYi = Double(tokenUsage.totalUsed) / 1e8
+
+// 从大到小遍历套餐，找到第一个 月积分额度 >= 已用亿积分 的套餐
+for (name, annualCredits) in sorted descending {
+    let monthlyCredits = Double(annualCredits) / 12
+    if currentCreditsYi <= monthlyCredits {
+        matchedPlanName = name
+        break
+    }
+}
+```
+
+## 配置文件
+
+**路径：** `~/Library/Application Support/AIUsageMonitor/billing.txt`
+
+**格式：** key=value（每行一个）
+
+**关键配置项：**
+- `mimo_cookie` — MiMo Cookie
+- `deepseek_auth_token` — DeepSeek Bearer Token
+- `deepseek_cookie` — DeepSeek Cookie
+- `mimo_current_plan` — 当前套餐名称（留空自动判断）
+- `mimo_prices` — MiMo 模型价格 JSON（Credits per token）
+- `deepseek_prices` — DeepSeek 模型价格 JSON
+- `mimo_plans` — 套餐列表 JSON
+- `mimo_plan_credits` — 套餐积分容量 JSON
+- `tab_order` — Tab 显示顺序
+- `cost_alert_enabled` — 费用预警开关
+- `cost_alert_threshold` — 费用预警阈值（元）
+- `auto_refresh_enabled` — 自动刷新开关
+- `auto_refresh_interval` — 刷新间隔（秒）
+- `auto_refresh_start_hour` — 活跃时段开始
+- `auto_refresh_end_hour` — 活跃时段结束
+
+## 已知问题与注意事项
+
+1. **XcodeGen 资源构建阶段缺失** — XcodeGen 生成的项目缺少 `PBXResourcesBuildPhase`，需要手动修补 `project.pbxproj` 添加 `Assets.xcassets` 引用。每次 `xcodegen generate` 后需要重新修补。
+
+2. **Git LFS** — `.gitattributes` 配置了 LFS 追踪 `*.png` 和 `*.pbxproj`，但本机未安装 `git-lfs`，icon 文件以 LFS 指针形式存储。开源推送前需处理。
+
+3. **模型名匹配** — `calcMimoCredits` 按 model 字段查找价格表，如果 API 返回的 model 名与价格表 key 不匹配，会使用默认值。
+
+4. **菜单栏图标** — 使用 SF Symbols `chart.bar.fill`，不依赖 Assets.xcassets 中的 MenuBarIcon。
+
+## 已修复的 Bug
+
+### 1. costPerCredit 套餐判断错误
+**问题：** `ConfigManager.mimoCostPerCredit` 使用 `detectPlan()` 判断套餐，但该方法没有接入 `tokenUsage` 数据，直接返回了第一个套餐（Max），导致每积分单价算错，费用显示异常（数百万）。
+
+**修复：** 在 `ReportViewModel.loadMimoPlan()` 中根据 `tokenUsage.totalUsed` 正确判断套餐，计算 `costPerCredit`，并通过 `mimoPlanCostPerCredit` 属性传递给 `charts` 函数。不要使用 `ConfigManager.mimoCostPerCredit`。
+
+### 2. 积分 vs 费用混淆
+**问题：** `calcMimoCredits` 返回的是积分值，但之前被当作 RMB 显示。
+
+**修复：** 图表和明细同时显示积分和人民币，通过 `costPerCredit` 换算。`DayAggregate.cost` 字段存储的是积分值，不是 RMB。
+
+### 3. XcodeGen 资源构建阶段缺失
+**问题：** XcodeGen 生成的项目缺少 `PBXResourcesBuildPhase`，`Assets.xcassets` 不会被编译。
+
+**修复：** 每次 `xcodegen generate` 后需要手动修补 `project.pbxproj`，添加 `Assets.xcassets` 的 `PBXFileReference`、`PBXBuildFile` 和 `PBXResourcesBuildPhase`。

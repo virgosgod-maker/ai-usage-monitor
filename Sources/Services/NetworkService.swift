@@ -91,6 +91,7 @@ final class NetworkService {
         for r in records {
             if dailyData[r.date] == nil { dailyData[r.date] = DayAggregate() }
             dailyData[r.date]!.cost += r.cost
+            dailyData[r.date]!.credits += r.credits
             dailyData[r.date]!.requests += r.requests
             dailyData[r.date]!.totalTokens += r.totalTokens
             dailyData[r.date]!.cacheHit += r.cacheHit
@@ -104,6 +105,7 @@ final class NetworkService {
                 modelData[r.model]!.outputTokens += r.outputTokens
                 modelData[r.model]!.requests += r.requests
                 modelData[r.model]!.cost += r.cost
+                modelData[r.model]!.credits += r.credits
             }
         }
         return UsageAggregate(dailyData: dailyData, modelData: modelData, totalCost: totalCost)
@@ -228,19 +230,44 @@ final class NetworkService {
     // MARK: - Mappers
     
     private func mapMimoItems(_ items: [MimoUsageItem]) -> [DailyUsageRecord] {
-        items.map { item in
-            DailyUsageRecord(date: item.date ?? "", model: item.model ?? "", totalTokens: item.totalToken ?? 0,
-                cacheHit: item.inputHitToken ?? 0, cacheMiss: item.inputMissToken ?? 0, outputTokens: item.outputToken ?? 0,
+        items.enumerated().map { idx, item in
+            let ch = item.inputHitToken ?? 0, cm = item.inputMissToken ?? 0, out = item.outputToken ?? 0
+            let prices = config.mimoPrices[item.model ?? ""]
+            let priceHit = prices?.cacheHit ?? 0.02
+            let priceMiss = prices?.cacheMiss ?? 1.0
+            let priceOut = prices?.output ?? 2.0
+            // token 公式（已修正：先除以 1M 再乘价格，得到 RMB）
+            let tokenCost = (Double(ch) / 1_000_000 * priceHit
+                           + Double(cm) / 1_000_000 * priceMiss
+                           + Double(out) / 1_000_000 * priceOut)
+            // consumedAmount 有值时优先用（PayG 返回 RMB；Plan 可能为空）
+            let consumedStr = item.consumedAmount ?? ""
+            let consumed = Double(consumedStr) ?? 0
+            let cost = consumedStr.isEmpty ? tokenCost : consumed
+            // DEBUG
+            if idx < 3 {
+                print("[MiMo Plan #\(idx)] consumed=\(consumedStr) tokenCost=\(tokenCost) → cost=\(cost) | totalToken=\(item.totalToken ?? 0) hit=\(ch) miss=\(cm) out=\(out)")
+            }
+            // credits = RMB / 每积分单价
+            let cpc = config.mimoCostPerCredit
+            let credits = cpc > 0 ? cost / cpc : 0
+            return DailyUsageRecord(date: item.date ?? "", model: item.model ?? "", totalTokens: item.totalToken ?? 0,
+                cacheHit: ch, cacheMiss: cm, outputTokens: out,
                 requests: item.requestCount ?? 0,
-                cost: config.calcMiMoCost(model: item.model ?? "", cacheHit: item.inputHitToken ?? 0, cacheMiss: item.inputMissToken ?? 0, output: item.outputToken ?? 0))
+                cost: cost,
+                credits: credits)
         }
     }
     
     private func mapMimoPaygItems(_ items: [MimoUsageItem]) -> [DailyUsageRecord] {
-        items.map { item in
-            DailyUsageRecord(date: item.date ?? "", model: item.model ?? "", totalTokens: item.totalToken ?? 0,
+        items.enumerated().map { idx, item in
+            // DEBUG: 打印前3条原始值
+            if idx < 3 {
+                print("[MiMo PayG #\(idx)] consumedAmount=\(item.consumedAmount ?? "nil") totalToken=\(item.totalToken ?? 0) hit=\(item.inputHitToken ?? 0) miss=\(item.inputMissToken ?? 0) out=\(item.outputToken ?? 0)")
+            }
+            return DailyUsageRecord(date: item.date ?? "", model: item.model ?? "", totalTokens: item.totalToken ?? 0,
                 cacheHit: item.inputHitToken ?? 0, cacheMiss: item.inputMissToken ?? 0, outputTokens: item.outputToken ?? 0,
-                requests: item.requestCount ?? 0, cost: Double(item.consumedAmount ?? "0") ?? 0)
+                requests: item.requestCount ?? 0, cost: Double(item.consumedAmount ?? "0") ?? 0, credits: 0)
         }
     }
     
@@ -288,7 +315,8 @@ final class NetworkService {
                 result.append(DailyUsageRecord(
                     date: date, model: model, totalTokens: cacheHit + cacheMiss + output,
                     cacheHit: cacheHit, cacheMiss: cacheMiss, outputTokens: output, requests: requests,
-                    cost: config.calcDeepSeekCost(model: model, cacheHit: cacheHit, cacheMiss: cacheMiss, output: output)))
+                    cost: config.calcDeepSeekCost(model: model, cacheHit: cacheHit, cacheMiss: cacheMiss, output: output),
+                    credits: 0))
             }
         }
         return result
@@ -314,7 +342,8 @@ final class NetworkService {
                 }
                 result.append(DailyUsageRecord(date: day.date ?? "", model: model, totalTokens: cacheHit + cacheMiss + output,
                     cacheHit: cacheHit, cacheMiss: cacheMiss, outputTokens: output, requests: requests,
-                    cost: config.calcDeepSeekCost(model: model, cacheHit: cacheHit, cacheMiss: cacheMiss, output: output)))
+                    cost: config.calcDeepSeekCost(model: model, cacheHit: cacheHit, cacheMiss: cacheMiss, output: output),
+                    credits: 0))
             }
         }
         return result

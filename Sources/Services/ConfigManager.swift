@@ -14,10 +14,18 @@ final class ConfigManager: ObservableObject {
     @Published var mimoCurrentPlan: String = ""
     @Published var tabOrder: String = "mimo-plan,mimo-payg,deepseek"
     
+    // Feature settings
+    @Published var costAlertEnabled: Bool = false
+    @Published var costAlertThreshold: Double = 10.0  // RMB
+    @Published var autoRefreshEnabled: Bool = false
+    @Published var autoRefreshInterval: TimeInterval = 300  // 5 minutes
+    @Published var autoRefreshStartHour: Int = 9
+    @Published var autoRefreshEndHour: Int = 22
+    
     // Prices (RMB per million tokens)
     @Published var mimoPrices: [String: ModelPrices] = [
-        "mimo-v2.5":     ModelPrices(cacheHit: 0.02,  cacheMiss: 1.00, output: 2.00),
-        "mimo-v2.5-pro": ModelPrices(cacheHit: 0.025, cacheMiss: 3.00, output: 6.00),
+        "mimo-v2.5":     ModelPrices(cacheHit: 2,    cacheMiss: 100, output: 200),
+        "mimo-v2.5-pro": ModelPrices(cacheHit: 2.5,  cacheMiss: 300, output: 600),
     ]
     @Published var deepseekPrices: [String: ModelPrices] = [
         "deepseek-v4-pro":   ModelPrices(cacheHit: 0.02, cacheMiss: 1.00, output: 2.00),
@@ -61,6 +69,12 @@ final class ConfigManager: ObservableObject {
         deepseekCookie = stripQuotes(kv["deepseek_cookie"] ?? "")
         mimoCurrentPlan = kv["mimo_current_plan"] ?? ""
         tabOrder = kv["tab_order"] ?? "mimo-plan,mimo-payg,deepseek"
+        costAlertEnabled = kv["cost_alert_enabled"] == "true"
+        costAlertThreshold = Double(kv["cost_alert_threshold"] ?? "10") ?? 10.0
+        autoRefreshEnabled = kv["auto_refresh_enabled"] == "true"
+        autoRefreshInterval = Double(kv["auto_refresh_interval"] ?? "300") ?? 300
+        autoRefreshStartHour = Int(kv["auto_refresh_start_hour"] ?? "9") ?? 9
+        autoRefreshEndHour = Int(kv["auto_refresh_end_hour"] ?? "22") ?? 22
         
         if let raw = kv["mimo_prices"], let data = raw.data(using: .utf8),
            let parsed = try? JSONDecoder().decode([String: ModelPrices].self, from: data) {
@@ -117,6 +131,15 @@ final class ConfigManager: ObservableObject {
            let dsPricesStr = String(data: dsPricesData, encoding: .utf8) {
             lines.append("deepseek_prices=\(dsPricesStr)")
         }
+        lines.append("")
+        lines.append("")
+        lines.append("# ── 功能设置 ──")
+        lines.append("cost_alert_enabled=\(costAlertEnabled)")
+        lines.append("cost_alert_threshold=\(costAlertThreshold)")
+        lines.append("auto_refresh_enabled=\(autoRefreshEnabled)")
+        lines.append("auto_refresh_interval=\(autoRefreshInterval)")
+        lines.append("auto_refresh_start_hour=\(autoRefreshStartHour)")
+        lines.append("auto_refresh_end_hour=\(autoRefreshEndHour)")
         lines.append("")
         lines.append("# ── Tab 显示顺序 ──")
         lines.append("tab_order=\(tabOrder)")
@@ -190,11 +213,32 @@ final class ConfigManager: ObservableObject {
         return ids.compactMap { all[$0] }
     }
     
-    func calcMiMoCost(model: String, cacheHit: Int, cacheMiss: Int, output: Int) -> Double {
+    func calcMimoCredits(model: String, cacheHit: Int, cacheMiss: Int, output: Int) -> Double {
         let prices = mimoPrices[model]
-        return Double(cacheHit) / 1_000_000 * (prices?.cacheHit ?? 1.0)
-             + Double(cacheMiss) / 1_000_000 * (prices?.cacheMiss ?? 1.0)
-             + Double(output)  / 1_000_000 * (prices?.output ?? 2.0)
+        return (Double(cacheHit) * (prices?.cacheHit ?? 0.02)
+             + Double(cacheMiss) * (prices?.cacheMiss ?? 1.0)
+             + Double(output)  * (prices?.output ?? 2.0)) / 1_000_000
+    }
+    
+    /// 每积分单价（元/积分），基于当前套餐
+    var mimoCostPerCredit: Double {
+        let planName = mimoCurrentPlan.isEmpty ? detectPlan() : mimoCurrentPlan
+        guard let plan = mimoPlans.first(where: { $0.name == planName }),
+              let annualCredits = mimoPlanCredits[planName] else { return 0 }
+        let monthlyCost = plan.annualCost / 12
+        let monthlyCredits = Double(annualCredits) / 12  // 亿积分/月
+        return monthlyCredits > 0 ? monthlyCost / (monthlyCredits * 1e8) : 0
+    }
+    
+    /// 自动判断当前套餐
+    private func detectPlan() -> String {
+        let sorted = mimoPlanCredits.sorted { $0.value > $1.value }
+        for (name, annualCredits) in sorted {
+            let monthlyCredits = Double(annualCredits) / 12
+            // 这里用一个粗略判断，实际会在 ViewModel 里用 tokenUsage 来判断
+            if monthlyCredits > 0 { return name }
+        }
+        return sorted.last?.key ?? ""
     }
     
     func calcDeepSeekCost(model: String, cacheHit: Int, cacheMiss: Int, output: Int) -> Double {
@@ -256,8 +300,16 @@ final class ConfigManager: ObservableObject {
         mimo_current_plan=
         
         # ── 模型价格（元/百万Token，一般无需修改）──
-        mimo_prices={"mimo-v2.5":{"cacheHit":0.02,"cacheMiss":1.0,"output":2.0},"mimo-v2.5-pro":{"cacheHit":0.025,"cacheMiss":3.0,"output":6.0}}
+        mimo_prices={"mimo-v2.5":{"cacheHit":2,"cacheMiss":100,"output":200},"mimo-v2.5-pro":{"cacheHit":2.5,"cacheMiss":300,"output":600}}
         deepseek_prices={"deepseek-v4-pro":{"cacheHit":0.02,"cacheMiss":1.0,"output":2.0},"deepseek-v4-flash":{"cacheHit":0.02,"cacheMiss":1.0,"output":2.0}}
+        
+        # ── 功能设置 ──
+        cost_alert_enabled=false
+        cost_alert_threshold=10
+        auto_refresh_enabled=false
+        auto_refresh_interval=300
+        auto_refresh_start_hour=9
+        auto_refresh_end_hour=22
         
         # ── Tab 显示顺序 ──
         tab_order=mimo-plan,mimo-payg,deepseek

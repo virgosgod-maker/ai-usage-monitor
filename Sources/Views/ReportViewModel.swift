@@ -15,6 +15,11 @@ final class ReportViewModel: ObservableObject {
     @Published var mimoPlanDailyAvg: Double = 0
     @Published var mimoPlanHitRate: Double = 0
     @Published var mimoPlanMonthlyEstimate: Double = 0
+    @Published var mimoPlanUsedCost: Double = 0
+    @Published var mimoPlanCostPerCredit: Double = 0
+    @Published var mimoPlanTotalCostRMB: Double = 0
+    @Published var mimoPlanDailyCostRMB: Double = 0
+    @Published var mimoPlanDaysRemaining: Int? = nil
     @Published var mimoPlanInsight: InsightData?
     @Published var mimoPlanAnomalies: [Anomaly] = []
     
@@ -74,6 +79,11 @@ final class ReportViewModel: ObservableObject {
                     break
                 }
                 loadState = .loaded
+                NotificationManager.shared.checkCostAlert(
+                    mimoPlanTotal: mimoPlanTotalCost,
+                    mimoPaygTotal: mimoPaygTotalCost,
+                    deepseekTotal: deepseekTotalCost
+                )
             } catch {
                 loadState = .error(error.localizedDescription)
             }
@@ -149,13 +159,54 @@ final class ReportViewModel: ObservableObject {
         // Total requests
         let totalRequests = cd.sortedDays.reduce(0) { $0 + $1.1.requests }
         
+        // 积分→费用换算
+        let currentCreditsYi = Double(tokenUsage.totalUsed) / 1e8
+        let currentPlanName = config.mimoCurrentPlan
+        let planCredits = config.mimoPlanCredits
+        let plans = config.mimoPlans
+        
+        var matchedPlanName = currentPlanName
+        if matchedPlanName.isEmpty {
+            let sorted = planCredits.sorted { $0.value > $1.value }
+            for (name, annualCredits) in sorted {
+                let monthlyCredits = Double(annualCredits) / 12
+                if currentCreditsYi <= monthlyCredits {
+                    matchedPlanName = name
+                    break
+                }
+            }
+            if matchedPlanName.isEmpty, let first = sorted.last {
+                matchedPlanName = first.key
+            }
+        }
+        
+        let planInfo = plans.first { $0.name == matchedPlanName }
+        let monthlyPlanCost = planInfo?.monthlyCost ?? 0
+        let annualCredits = Double(planCredits[matchedPlanName] ?? 0)
+        let monthlyCredits = annualCredits / 12
+        // 每积分单价 → 积分换算人民币
+        let costPerCredit = monthlyPlanCost > 0 && monthlyCredits > 0
+            ? monthlyPlanCost / (monthlyCredits * 1e8)
+            : 0
+        let usedCost = Double(tokenUsage.totalUsed) * costPerCredit
+        
+        // 剩余积分和预计可用天数
+        let dailyTokenAvg = Double(tokenUsage.totalUsed) / Double(daysPassed)
+        let remainingTokens = tokenUsage.totalLimit - tokenUsage.totalUsed
+        let daysRemaining = dailyTokenAvg > 0 ? remainingTokens > 0 ? Int(Double(remainingTokens) / dailyTokenAvg) : 0 : nil
+        
         mimoPlanBalance = balance
         mimoPlanTokenUsage = tokenUsage
         mimoPlanChartData = cd
-        mimoPlanTotalCost = agg.totalCost
+        mimoPlanTotalCost = agg.totalCost      // RMB（agg 已是 RMB）
+        mimoPlanUsedCost = agg.totalCost       // RMB（来自 API 数据汇总）
+        mimoPlanCostPerCredit = costPerCredit
+        mimoPlanTotalCostRMB = agg.totalCost
+        mimoPlanDailyCostRMB = dailyAvg
         mimoPlanDailyAvg = dailyAvg
         mimoPlanHitRate = hitRate
         mimoPlanMonthlyEstimate = dailyAvg * 22
+        mimoPlanDaysRemaining = daysRemaining
         mimoPlanAnomalies = network.detectAnomalies(dailyData: agg.dailyData, modelData: agg.modelData, totalCost: agg.totalCost)
         
         // Insight

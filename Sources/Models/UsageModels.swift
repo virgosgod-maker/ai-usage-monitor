@@ -12,12 +12,14 @@ struct DailyUsageRecord: Identifiable {
     let outputTokens: Int
     let requests: Int
     let cost: Double          // RMB
+    let credits: Double       // 原始积分（MiMo Plan 专用，其他为0）
 }
 
 // MARK: - Aggregated Daily Data
 
 struct DayAggregate {
-    var cost: Double = 0
+    var cost: Double = 0       // RMB
+    var credits: Double = 0    // 原始积分（MiMo Plan 专用）
     var requests: Int = 0
     var totalTokens: Int = 0
     var cacheHit: Int = 0
@@ -33,7 +35,8 @@ struct ModelAggregate {
     var cacheMiss: Int = 0
     var outputTokens: Int = 0
     var requests: Int = 0
-    var cost: Double = 0
+    var cost: Double = 0       // RMB
+    var credits: Double = 0    // 原始积分（MiMo Plan 专用）
     var official: Double = 0
 }
 
@@ -138,7 +141,7 @@ enum LoginState {
 
 // MARK: - Report Load State
 
-enum ReportLoadState {
+enum ReportLoadState: Equatable {
     case idle
     case loading
     case loaded
@@ -303,6 +306,17 @@ func formatTokens(_ n: Int) -> String {
 
 func formatCost(_ c: Double) -> String {
     String(format: "¥%.2f", c)
+}
+
+func formatCredits(_ n: Int) -> String {
+    let m = Double(n) / 1_000_000
+    if m >= 1000 {
+        return String(format: "%.1fB", m / 1000)
+    } else if m >= 1 {
+        return String(format: "%.1fM", m)
+    } else {
+        return String(format: "%.0fK", Double(n) / 1000)
+    }
 }
 
 func hitRateColor(_ rate: Double) -> String {
