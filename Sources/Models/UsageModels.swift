@@ -1,0 +1,312 @@
+import Foundation
+
+// MARK: - Daily Usage Record
+
+struct DailyUsageRecord: Identifiable {
+    let id = UUID()
+    let date: String          // "YYYY-MM-DD"
+    let model: String
+    let totalTokens: Int
+    let cacheHit: Int
+    let cacheMiss: Int
+    let outputTokens: Int
+    let requests: Int
+    let cost: Double          // RMB
+}
+
+// MARK: - Aggregated Daily Data
+
+struct DayAggregate {
+    var cost: Double = 0
+    var requests: Int = 0
+    var totalTokens: Int = 0
+    var cacheHit: Int = 0
+    var cacheMiss: Int = 0
+    var outputTokens: Int = 0
+    var official: Double = 0
+}
+
+// MARK: - Aggregated Model Data
+
+struct ModelAggregate {
+    var cacheHit: Int = 0
+    var cacheMiss: Int = 0
+    var outputTokens: Int = 0
+    var requests: Int = 0
+    var cost: Double = 0
+    var official: Double = 0
+}
+
+// MARK: - Aggregated Results
+
+struct UsageAggregate {
+    let dailyData: [String: DayAggregate]
+    let modelData: [String: ModelAggregate]
+    let totalCost: Double
+}
+
+// MARK: - Token Usage (for MiMo Plan)
+
+struct TokenUsage {
+    let totalLimit: Int       // raw token count
+    let totalUsed: Int
+    var percent: Double {
+        guard totalLimit > 0 else { return 0 }
+        return Double(totalUsed) / Double(totalLimit) * 100
+    }
+}
+
+// MARK: - Chart Data
+
+struct ChartData {
+    let sortedDays: [(String, DayAggregate)]
+    let chartLabels: [String]
+    let chartCosts: [Double]
+    let chartRequests: [Int]
+    let modelEntries: [(String, ModelAggregate)]
+    let modelNames: [String]
+    let modelCosts: [Double]
+}
+
+// MARK: - Tab Definition
+
+struct ReportTab: Identifiable {
+    let id: String            // "mimo-plan" | "mimo-payg" | "deepseek"
+    let label: String
+    let icon: String
+}
+
+// MARK: - Anomaly
+
+struct Anomaly {
+    enum Level { case warning, info }
+    let type: String
+    let level: Level
+    let message: String
+}
+
+// MARK: - Insight Data
+
+struct InsightData {
+    let weekChange: Double    // percentage
+    let weekTrend: TrendDirection
+    let avgCostPerRequest: Double
+    let hitRate: Double
+    let peakDay: String
+    let peakCost: Double
+}
+
+struct TokenInsightData {
+    let weekTokenChange: Double
+    let weekTokenTrend: TrendDirection
+    let avgRequestTokens: Double
+    let hitRate: Double
+    let peakDay: String
+    let peakTokens: Double
+}
+
+enum TrendDirection {
+    case up, down, neutral
+}
+
+// MARK: - Time Range
+
+enum TimeRange: String, CaseIterable {
+    case week7 = "7天"
+    case week14 = "14天"
+    case month30 = "30天"
+    case thisMonth = "本月"
+    
+    var days: Int {
+        switch self {
+        case .week7: return 7
+        case .week14: return 14
+        case .month30: return 30
+        case .thisMonth: return 0  // special: calendar month
+        }
+    }
+}
+
+// MARK: - Login State
+
+enum LoginState {
+    case idle
+    case loading
+    case success(String)
+    case failure(String)
+}
+
+// MARK: - Report Load State
+
+enum ReportLoadState {
+    case idle
+    case loading
+    case loaded
+    case error(String)
+}
+
+// MARK: - Price Config
+
+struct ModelPrices: Codable {
+    let cacheHit: Double    // per million tokens
+    let cacheMiss: Double
+    let output: Double
+}
+
+struct PlanInfo: Codable {
+    let name: String
+    let annualCost: Double  // RMB/year
+    var monthlyCost: Double { annualCost / 12 }
+}
+
+// MARK: - MiMo API Response Models
+
+struct MimoUsageItem: Codable {
+    let date: String?
+    let model: String?
+    let totalToken: Int?
+    let inputHitToken: Int?
+    let inputMissToken: Int?
+    let outputToken: Int?
+    let requestCount: Int?
+    let consumedAmount: String?
+}
+
+struct MimoUsageResponse: Codable {
+    let code: Int?
+    let message: String?
+    let data: [MimoUsageItem]?
+}
+
+struct MimoBalanceResponse: Codable {
+    let code: Int?
+    let data: MimoBalanceData?
+}
+
+struct MimoBalanceData: Codable {
+    let balance: String?
+}
+
+struct MimoTokenUsageResponse: Codable {
+    let code: Int?
+    let data: MimoTokenUsageData?
+}
+
+struct MimoTokenUsageData: Codable {
+    let usage: MimoTokenUsage?
+}
+
+struct MimoTokenUsage: Codable {
+    let items: [MimoTokenUsageItem]?
+}
+
+struct MimoTokenUsageItem: Codable {
+    let limit: Int?
+    let used: Int?
+}
+
+// MARK: - DeepSeek API Response Models
+
+struct DeepSeekTokenResponse: Codable {
+    let code: Int?
+    let data: DeepSeekTokenData?
+}
+
+struct DeepSeekTokenData: Codable {
+    let biz_data: DeepSeekBizData?
+}
+
+struct DeepSeekBizData: Codable {
+    let days: [DeepSeekDay]?
+    let normal_wallets: [DeepSeekWallet]?
+    
+    // Flexible init: handle biz_data as object or other shapes
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        days = try container.decodeIfPresent([DeepSeekDay].self, forKey: .days)
+        normal_wallets = try container.decodeIfPresent([DeepSeekWallet].self, forKey: .normal_wallets)
+    }
+    
+    init(days: [DeepSeekDay]? = nil, normal_wallets: [DeepSeekWallet]? = nil) {
+        self.days = days
+        self.normal_wallets = normal_wallets
+    }
+}
+
+struct DeepSeekDay: Codable {
+    let date: String?
+    let data: [DeepSeekModelUsage]?
+}
+
+struct DeepSeekModelUsage: Codable {
+    let model: String?
+    let usage: [DeepSeekUsageEntry]?
+}
+
+struct DeepSeekUsageEntry: Codable {
+    let type: String?
+    let amount: String?
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        type = try container.decodeIfPresent(String.self, forKey: .type)
+        // amount might be String or Int
+        if let s = try? container.decodeIfPresent(String.self, forKey: .amount) {
+            amount = s
+        } else if let n = try? container.decodeIfPresent(Int.self, forKey: .amount) {
+            amount = String(n)
+        } else if let n = try? container.decodeIfPresent(Double.self, forKey: .amount) {
+            amount = String(Int(n))
+        } else {
+            amount = nil
+        }
+    }
+    
+    init(type: String? = nil, amount: String? = nil) {
+        self.type = type
+        self.amount = amount
+    }
+}
+
+struct DeepSeekWallet: Codable {
+    let balance: Double?
+}
+
+struct DeepSeekSummaryResponse: Codable {
+    let code: Int?
+    let data: DeepSeekSummaryData?
+}
+
+struct DeepSeekSummaryData: Codable {
+    let biz_data: DeepSeekBizData?
+}
+
+// MARK: - Helpers
+
+func dateStr(_ daysAgo: Int) -> String {
+    let d = Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date())!
+    let fmt = DateFormatter()
+    fmt.dateFormat = "yyyy-MM-dd"
+    return fmt.string(from: d)
+}
+
+func formatTokens(_ n: Int) -> String {
+    let m = Double(n) / 1_000_000
+    if m >= 1000 {
+        return String(format: "%.1fB", m / 1000)
+    } else if m >= 1 {
+        return String(format: "%.1fM", m)
+    } else {
+        return String(format: "%.0fK", Double(n) / 1000)
+    }
+}
+
+func formatCost(_ c: Double) -> String {
+    String(format: "¥%.2f", c)
+}
+
+func hitRateColor(_ rate: Double) -> String {
+    if rate >= 95 { return "#34a853" }
+    if rate < 80 { return "#ea4335" }
+    return "#fbbc04"
+}

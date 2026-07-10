@@ -1,0 +1,270 @@
+import Foundation
+import Combine
+
+/// Manages billing configuration stored in `~/Library/Application Support/AIUsageMonitor/billing.txt`
+/// Uses a simple key=value text format (same as the Clawd original).
+final class ConfigManager: ObservableObject {
+    static let shared = ConfigManager()
+    
+    // MARK: - Published config fields
+    
+    @Published var mimoCookie: String = ""
+    @Published var deepseekAuthToken: String = ""
+    @Published var deepseekCookie: String = ""
+    @Published var mimoCurrentPlan: String = ""
+    @Published var tabOrder: String = "mimo-plan,mimo-payg,deepseek"
+    
+    // Prices (RMB per million tokens)
+    @Published var mimoPrices: [String: ModelPrices] = [
+        "mimo-v2.5":     ModelPrices(cacheHit: 0.02,  cacheMiss: 1.00, output: 2.00),
+        "mimo-v2.5-pro": ModelPrices(cacheHit: 0.025, cacheMiss: 3.00, output: 6.00),
+    ]
+    @Published var deepseekPrices: [String: ModelPrices] = [
+        "deepseek-v4-pro":   ModelPrices(cacheHit: 0.02, cacheMiss: 1.00, output: 2.00),
+        "deepseek-v4-flash": ModelPrices(cacheHit: 0.02, cacheMiss: 1.00, output: 2.00),
+    ]
+    @Published var mimoPlans: [PlanInfo] = [
+        PlanInfo(name: "Lite",     annualCost: 411.84),
+        PlanInfo(name: "Standard", annualCost: 1045.44),
+        PlanInfo(name: "Pro",      annualCost: 3474.24),
+        PlanInfo(name: "Max",      annualCost: 6959.04),
+    ]
+    @Published var mimoPlanCredits: [String: Int] = [
+        "Lite": 492, "Standard": 1320, "Pro": 4560, "Max": 9840
+    ]
+    
+    // MARK: - Private
+    
+    private let fileManager = FileManager.default
+    
+    private var billingDir: URL {
+        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return appSupport.appendingPathComponent("AIUsageMonitor")
+    }
+    
+    private var billingFile: URL {
+        billingDir.appendingPathComponent("billing.txt")
+    }
+    
+    private init() {
+        load()
+    }
+    
+    // MARK: - Load / Save
+    
+    func load() {
+        ensureFileExists()
+        let kv = parseFile()
+        
+        mimoCookie = stripQuotes(kv["mimo_cookie"] ?? "")
+        deepseekAuthToken = stripQuotes(kv["deepseek_auth_token"] ?? "")
+        deepseekCookie = stripQuotes(kv["deepseek_cookie"] ?? "")
+        mimoCurrentPlan = kv["mimo_current_plan"] ?? ""
+        tabOrder = kv["tab_order"] ?? "mimo-plan,mimo-payg,deepseek"
+        
+        if let raw = kv["mimo_prices"], let data = raw.data(using: .utf8),
+           let parsed = try? JSONDecoder().decode([String: ModelPrices].self, from: data) {
+            mimoPrices = parsed
+        }
+        if let raw = kv["deepseek_prices"], let data = raw.data(using: .utf8),
+           let parsed = try? JSONDecoder().decode([String: ModelPrices].self, from: data) {
+            deepseekPrices = parsed
+        }
+        if let raw = kv["mimo_plans"], let data = raw.data(using: .utf8),
+           let parsed = try? JSONDecoder().decode([PlanInfo].self, from: data) {
+            mimoPlans = parsed
+        }
+        if let raw = kv["mimo_plan_credits"], let data = raw.data(using: .utf8),
+           let parsed = try? JSONDecoder().decode([String: Int].self, from: data) {
+            mimoPlanCredits = parsed
+        }
+    }
+    
+    func save() {
+        ensureFileExists()
+        var lines: [String] = []
+        
+        lines.append("# ── MiMo ──")
+        lines.append("mimo_cookie=\(mimoCookie)")
+        lines.append("")
+        lines.append("# ── DeepSeek ──")
+        lines.append("deepseek_auth_token=\(deepseekAuthToken)")
+        lines.append("deepseek_cookie=\(deepseekCookie)")
+        lines.append("")
+        
+        if let plansData = try? JSONEncoder().encode(mimoPlans),
+           let plansStr = String(data: plansData, encoding: .utf8) {
+            lines.append("# ── MiMo 套餐（元/年，除以12为月费）──")
+            lines.append("mimo_plans=\(plansStr)")
+            lines.append("")
+        }
+        if let creditsData = try? JSONEncoder().encode(mimoPlanCredits),
+           let creditsStr = String(data: creditsData, encoding: .utf8) {
+            lines.append("# ── MiMo 套餐积分容量（亿积分/年，除以12为月额度）──")
+            lines.append("mimo_plan_credits=\(creditsStr)")
+            lines.append("")
+        }
+        lines.append("# ── 当前套餐名称（可选，留空则自动判断）──")
+        lines.append("mimo_current_plan=\(mimoCurrentPlan)")
+        lines.append("")
+        
+        if let pricesData = try? JSONEncoder().encode(mimoPrices),
+           let pricesStr = String(data: pricesData, encoding: .utf8) {
+            lines.append("# ── 模型价格（元/百万Token）──")
+            lines.append("mimo_prices=\(pricesStr)")
+        }
+        if let dsPricesData = try? JSONEncoder().encode(deepseekPrices),
+           let dsPricesStr = String(data: dsPricesData, encoding: .utf8) {
+            lines.append("deepseek_prices=\(dsPricesStr)")
+        }
+        lines.append("")
+        lines.append("# ── Tab 显示顺序 ──")
+        lines.append("tab_order=\(tabOrder)")
+        lines.append("")
+        
+        let content = lines.joined(separator: "\n")
+        try? content.write(to: billingFile, atomically: true, encoding: .utf8)
+    }
+    
+    /// Update a single key in the billing file (in-place, preserving other content).
+    func updateKey(_ key: String, value: String) {
+        ensureFileExists()
+        guard let content = try? String(contentsOf: billingFile, encoding: .utf8) else { return }
+        var lines = content.components(separatedBy: "\n")
+        var found = false
+        for i in lines.indices {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("\(key)=") {
+                lines[i] = "\(key)=\(value)"
+                found = true
+                break
+            }
+        }
+        if !found {
+            lines.append("\(key)=\(value)")
+        }
+        try? lines.joined(separator: "\n").write(to: billingFile, atomically: true, encoding: .utf8)
+        
+        // Update published properties
+        DispatchQueue.main.async { [weak self] in
+            switch key {
+            case "mimo_cookie": self?.mimoCookie = value
+            case "deepseek_auth_token": self?.deepseekAuthToken = value
+            case "deepseek_cookie": self?.deepseekCookie = value
+            case "mimo_current_plan": self?.mimoCurrentPlan = value
+            default: break
+            }
+        }
+    }
+    
+    // MARK: - Parsed accessors
+    
+    var mimoCommonHeaders: [String: String] {
+        [
+            "Accept": "*/*",
+            "Accept-Language": "zh",
+            "Cookie": mimoCookie,
+            "Origin": "https://platform.xiaomimimo.com",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+            "x-timezone": "Asia/Shanghai",
+        ]
+    }
+    
+    var mimoPh: String {
+        let pattern = #"api-platform_ph="?([^";]+)"?"#
+        if let regex = try? NSRegularExpression(pattern: pattern),
+           let match = regex.firstMatch(in: mimoCookie, range: NSRange(mimoCookie.startIndex..., in: mimoCookie)),
+           let range = Range(match.range(at: 1), in: mimoCookie) {
+            return String(mimoCookie[range])
+        }
+        return ""
+    }
+    
+    var orderedTabs: [ReportTab] {
+        let ids = tabOrder.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        let all: [String: ReportTab] = [
+            "mimo-plan": ReportTab(id: "mimo-plan", label: "MiMo 套餐", icon: "📦"),
+            "mimo-payg": ReportTab(id: "mimo-payg", label: "MiMo 按量", icon: "💰"),
+            "deepseek":  ReportTab(id: "deepseek",  label: "DeepSeek",  icon: "🔮"),
+        ]
+        return ids.compactMap { all[$0] }
+    }
+    
+    func calcMiMoCost(model: String, cacheHit: Int, cacheMiss: Int, output: Int) -> Double {
+        let prices = mimoPrices[model]
+        return Double(cacheHit) / 1_000_000 * (prices?.cacheHit ?? 1.0)
+             + Double(cacheMiss) / 1_000_000 * (prices?.cacheMiss ?? 1.0)
+             + Double(output)  / 1_000_000 * (prices?.output ?? 2.0)
+    }
+    
+    func calcDeepSeekCost(model: String, cacheHit: Int, cacheMiss: Int, output: Int) -> Double {
+        let prices = deepseekPrices[model]
+        return Double(cacheHit) / 1_000_000 * (prices?.cacheHit ?? 0.02)
+             + Double(cacheMiss) / 1_000_000 * (prices?.cacheMiss ?? 1.0)
+             + Double(output)  / 1_000_000 * (prices?.output ?? 2.0)
+    }
+    
+    // MARK: - Private helpers
+    
+    private func ensureFileExists() {
+        try? fileManager.createDirectory(at: billingDir, withIntermediateDirectories: true)
+        if !fileManager.fileExists(atPath: billingFile.path) {
+            try? defaultBillingText().write(to: billingFile, atomically: true, encoding: .utf8)
+        }
+    }
+    
+    private func parseFile() -> [String: String] {
+        guard let content = try? String(contentsOf: billingFile, encoding: .utf8) else { return [:] }
+        var result: [String: String] = [:]
+        for line in content.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+            if let idx = trimmed.firstIndex(of: "=") {
+                let key = String(trimmed[trimmed.startIndex..<idx]).trimmingCharacters(in: .whitespaces)
+                let val = String(trimmed[trimmed.index(after: idx)...]).trimmingCharacters(in: .whitespaces)
+                result[key] = val
+            }
+        }
+        return result
+    }
+    
+    private func stripQuotes(_ s: String) -> String {
+        let trimmed = s.trimmingCharacters(in: .whitespaces)
+        if (trimmed.hasPrefix("\"") && trimmed.hasSuffix("\"")) ||
+           (trimmed.hasPrefix("'") && trimmed.hasSuffix("'")) {
+            return String(trimmed.dropFirst().dropLast())
+        }
+        return trimmed
+    }
+    
+    private func defaultBillingText() -> String {
+        """
+        # ── MiMo ──
+        mimo_cookie=
+        
+        # ── DeepSeek ──
+        deepseek_auth_token=
+        deepseek_cookie=
+        
+        # ── MiMo 套餐（元/年，除以12为月费）──
+        mimo_plans=[{"name":"Lite","annual":411.84},{"name":"Standard","annual":1045.44},{"name":"Pro","annual":3474.24},{"name":"Max","annual":6959.04}]
+        
+        # ── MiMo 套餐积分容量（亿积分/年，除以12为月额度）──
+        mimo_plan_credits={"Lite":492,"Standard":1320,"Pro":4560,"Max":9840}
+        
+        # ── 当前套餐名称（可选，留空则自动判断）──
+        mimo_current_plan=
+        
+        # ── 模型价格（元/百万Token，一般无需修改）──
+        mimo_prices={"mimo-v2.5":{"cacheHit":0.02,"cacheMiss":1.0,"output":2.0},"mimo-v2.5-pro":{"cacheHit":0.025,"cacheMiss":3.0,"output":6.0}}
+        deepseek_prices={"deepseek-v4-pro":{"cacheHit":0.02,"cacheMiss":1.0,"output":2.0},"deepseek-v4-flash":{"cacheHit":0.02,"cacheMiss":1.0,"output":2.0}}
+        
+        # ── Tab 显示顺序 ──
+        tab_order=mimo-plan,mimo-payg,deepseek
+        
+        """
+    }
+}
+
+// MARK: - ModelPrices Codable
+
