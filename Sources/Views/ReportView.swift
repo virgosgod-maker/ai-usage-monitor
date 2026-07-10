@@ -225,7 +225,7 @@ private func charts(_ cd: ChartData, hasToken: Bool, costPerCredit: Double) -> s
     if hasToken {
         HStack(alignment: .top, spacing: 12) {
             DailyCostChart(chartData: cd, title: "每日积分", costPerCredit: cpc, showCredits: true).frame(maxWidth: .infinity)
-            TokenUsageChart(chartData: cd).frame(maxWidth: .infinity)
+            DailyCostChart(chartData: cd, title: "每日费用", costPerCredit: cpc).frame(maxWidth: .infinity)
         }
         ModelCostPieChart(chartData: cd, title: "模型费用分布", costPerCredit: cpc)
     } else {
