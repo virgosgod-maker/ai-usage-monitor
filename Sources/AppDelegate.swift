@@ -72,6 +72,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.backgroundColor = nil  // let system decide
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            self?.reportWindowController = nil
+        }
         let wc = NSWindowController(window: window)
         reportWindowController = wc
         wc.showWindow(nil)

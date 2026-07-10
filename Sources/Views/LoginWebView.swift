@@ -105,7 +105,6 @@ struct LoginWebView: NSViewRepresentable {
                         return
                     }
                     
-                    print("[MiMo Login] Captured \(mimoCookies.count) cookies")
                     DispatchQueue.main.async {
                         self.parent.onLoginSuccess("mimo_cookie", cookieStr)
                     }
@@ -129,7 +128,6 @@ struct LoginWebView: NSViewRepresentable {
                 
                 if !cookieStr.isEmpty && !self.loginDone {
                     self.loginDone = true
-                    print("[DeepSeek Login] Captured \(dsCookies.count) cookies")
                     DispatchQueue.main.async {
                         // Save both cookie and try to extract auth token from cookies
                         self.parent.onLoginSuccess("deepseek_cookie", cookieStr)

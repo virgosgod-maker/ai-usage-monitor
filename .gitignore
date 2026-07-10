@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+DerivedData/
+build/
+*.moved-aside
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+
+# XcodeGen (project is generated)
+# AIUsageMonitor.xcodeproj/
+
+# Build products
+*.app
+*.dSYM
+*.ipa
+
+# Sensitive config (billing.txt is outside repo, but just in case)
+billing.txt
+*.env
+.env.local

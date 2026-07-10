@@ -41,7 +41,25 @@ final class ReportViewModel: ObservableObject {
     private let network = NetworkService.shared
     private let config = ConfigManager.shared
     
+
+    /// Release memory for non-active tabs.
+    private func clearNonActiveTab(keeping keepTab: String) {
+        if keepTab != "mimo-plan" {
+            mimoPlanChartData = nil; mimoPlanTokenUsage = nil
+            mimoPlanInsight = nil; mimoPlanAnomalies = []
+        }
+        if keepTab != "mimo-payg" {
+            mimoPaygChartData = nil
+            mimoPaygInsight = nil; mimoPaygAnomalies = []
+        }
+        if keepTab != "deepseek" {
+            deepseekChartData = nil
+            deepseekInsight = nil; deepseekAnomalies = []
+        }
+    }
+
     func loadTab(_ tabId: String) {
+        clearNonActiveTab(keeping: tabId)
         loadState = .loading
         Task {
             do {

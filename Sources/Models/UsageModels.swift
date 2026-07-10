@@ -60,12 +60,12 @@ struct TokenUsage {
 
 struct ChartData {
     let sortedDays: [(String, DayAggregate)]
-    let chartLabels: [String]
-    let chartCosts: [Double]
-    let chartRequests: [Int]
     let modelEntries: [(String, ModelAggregate)]
-    let modelNames: [String]
-    let modelCosts: [Double]
+    var chartLabels: [String] { sortedDays.map { String($0.0.suffix(5)) } }
+    var chartCosts: [Double] { sortedDays.map { $0.1.cost } }
+    var chartRequests: [Int] { sortedDays.map { $0.1.requests } }
+    var modelNames: [String] { modelEntries.map { $0.0 } }
+    var modelCosts: [Double] { modelEntries.map { $0.1.cost } }
 }
 
 // MARK: - Tab Definition

@@ -129,9 +129,7 @@ final class NetworkService {
             }
         }
         let modelEntries = modelData.sorted { $0.value.cost > $1.value.cost }
-        return ChartData(sortedDays: sortedDays, chartLabels: sortedDays.map { String($0.0.suffix(5)) },
-                         chartCosts: sortedDays.map { $0.1.cost }, chartRequests: sortedDays.map { $0.1.requests },
-                         modelEntries: modelEntries, modelNames: modelEntries.map { $0.key }, modelCosts: modelEntries.map { $0.value.cost })
+        return ChartData(sortedDays: sortedDays, modelEntries: modelEntries)
     }
     
     func detectAnomalies(dailyData: [String: DayAggregate], modelData: [String: ModelAggregate], totalCost: Double) -> [Anomaly] {
@@ -189,19 +187,11 @@ final class NetworkService {
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
         if let body = body { request.httpBody = body }
         
-        // Use a fresh session each time to avoid any stale state
-        let cfg = URLSessionConfiguration.default
-        cfg.httpShouldSetCookies = false
-        cfg.timeoutIntervalForRequest = 15
-        let freshSession = URLSession(configuration: cfg)
-        
-        let (data, response) = try await freshSession.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidURL }
         
-        // Debug: print status
-        print("[MiMo] \(method) \(url.path) → \(http.statusCode)")
+        // Debug logging removed for security
         if http.statusCode != 200 {
-            print("[MiMo] Response: \(String(data: data, encoding: .utf8)?.prefix(200) ?? "empty")")
         }
         
         return (data, http)
