@@ -2,12 +2,11 @@ import SwiftUI
 import WebKit
 
 /// WKWebView-based login for MiMo and DeepSeek.
-/// Mirrors the login logic from Clawd's report-window.js:
-/// - MiMo: open login page, poll URL for /console redirect, capture cookies
-/// - DeepSeek: intercept authorization header, capture cookies
+/// Uses persistent .default() data store to extend cookie lifetime.
+/// After login, injects JS to extract Bearer Token from localStorage/sessionStorage/Cookies.
 struct LoginWebView: NSViewRepresentable {
     let provider: String       // "mimo" or "deepseek"
-    let onLoginSuccess: (String, String) -> Void  // (configKey, value)
+    let onLoginSuccess: (String, String) -> Void  // (configKey, value) — cookie
     
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -15,7 +14,8 @@ struct LoginWebView: NSViewRepresentable {
     
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()  // fresh session, no shared data
+        // Solution 2: use persistent default store so cookies survive app restarts
+        config.websiteDataStore = .default()
         
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -108,13 +108,14 @@ struct LoginWebView: NSViewRepresentable {
                     DispatchQueue.main.async {
                         self.parent.onLoginSuccess("mimo_cookie", cookieStr)
                     }
+                    
+                    // Solution 1: try extracting Bearer token from JS context
+                    self.extractAuthToken(from: webView, provider: "mimo")
                 }
             }
         }
         
         private func checkDeepSeekLogin(_ webView: WKWebView) {
-            // DeepSeek login is detected by intercepting auth headers.
-            // We also check URL-based detection as a fallback.
             guard let urlStr = webView.url?.absoluteString,
                   let url = URL(string: urlStr),
                   url.host == "platform.deepseek.com",
@@ -129,9 +130,75 @@ struct LoginWebView: NSViewRepresentable {
                 if !cookieStr.isEmpty && !self.loginDone {
                     self.loginDone = true
                     DispatchQueue.main.async {
-                        // Save both cookie and try to extract auth token from cookies
                         self.parent.onLoginSuccess("deepseek_cookie", cookieStr)
                     }
+                    
+                    // Solution 1: try extracting Bearer token from JS context
+                    self.extractAuthToken(from: webView, provider: "deepseek")
+                }
+            }
+        }
+        
+        // MARK: - Solution 1: Extract Bearer Token via JS injection
+        
+        /// Injects JavaScript to extract auth tokens from localStorage, sessionStorage,
+        /// and cookies. Saves the extracted token to ConfigManager for use as Bearer auth.
+        private func extractAuthToken(from webView: WKWebView, provider: String) {
+            let js = """
+            (function() {
+                // Check localStorage and sessionStorage for token-like values
+                var keys = ['token', 'auth_token', 'access_token', 'jwt', 'accessToken',
+                            'authorization', 'ds_token', 'ds_auth', 'authToken',
+                            'user_token', 'api_token', 'bearer', 'session_token',
+                            'deepseek_token', 'ds_token_id', 'currentToken'];
+                var stores = [localStorage, sessionStorage];
+                for (var s = 0; s < stores.length; s++) {
+                    for (var i = 0; i < keys.length; i++) {
+                        var v = stores[s].getItem(keys[i]);
+                        if (v && v.length > 20) return v;
+                    }
+                    // Also scan all items in this store
+                    for (var j = 0; j < stores[s].length; j++) {
+                        var k = stores[s].key(j);
+                        var val = stores[s].getItem(k);
+                        if (val && val.length > 50 && (k.toLowerCase().includes('token') || k.toLowerCase().includes('auth') || k.toLowerCase().includes('jwt'))) {
+                            return val;
+                        }
+                    }
+                }
+                return '';
+            })();
+            """
+            
+            webView.evaluateJavaScript(js) { result, error in
+                guard error == nil, let token = result as? String, !token.isEmpty else {
+                    // JS extraction failed — try cookie-based extraction
+                    self.extractTokenFromCookies(webView: webView, provider: provider)
+                    return
+                }
+                
+                let configKey = provider == "deepseek" ? "deepseek_auth_token" : "mimo_auth_token"
+                ConfigManager.shared.updateKey(configKey, value: token)
+                NSLog("[LoginWebView] Extracted \(provider) Bearer token from JS (length=\(token.count))")
+            }
+        }
+        
+        /// Fallback: scan cookies for JWT patterns (starts with "eyJ", contains dots).
+        private func extractTokenFromCookies(webView: WKWebView, provider: String) {
+            webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+                let domainFilter = provider == "deepseek" ? "deepseek.com" : "xiaomimimo.com"
+                let jwtCookies = cookies.filter {
+                    $0.domain.contains(domainFilter) && $0.value.count > 50 &&
+                    ($0.value.hasPrefix("eyJ") || $0.value.contains("."))
+                }
+                
+                // Sort by value length (longest is most likely the real token)
+                if let best = jwtCookies.sorted(by: { $0.value.count > $1.value.count }).first {
+                    let configKey = provider == "deepseek" ? "deepseek_auth_token" : "mimo_auth_token"
+                    ConfigManager.shared.updateKey(configKey, value: best.value)
+                    NSLog("[LoginWebView] Extracted \(provider) Bearer token from cookie '\(best.name)' (length=\(best.value.count))")
+                } else {
+                    NSLog("[LoginWebView] No Bearer token found for \(provider) via cookies")
                 }
             }
         }

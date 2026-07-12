@@ -13,8 +13,9 @@ targets:
     platform: macOS
     sources:
       - Sources
+      - Resources/Assets.xcassets
     resources:
-      - Resources
+      - Resources/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aiusage.monitor
