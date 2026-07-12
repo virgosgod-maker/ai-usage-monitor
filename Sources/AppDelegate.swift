@@ -7,11 +7,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var reportWindowController: NSWindowController?
     private var loginWindows: [String: NSWindowController] = [:]
     private var configWindowController: NSWindowController?
+    private let permissionServer = AgentPermissionServer()
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         setupStatusItem()
         setupPopover()
+        setupPermissionServer()
+
+        // 监听权限窗口关闭通知
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePermissionWindowClosed(_:)),
+            name: .permissionWindowClosed,
+            object: nil
+        )
     }
     
     private func setupStatusItem() {
@@ -41,6 +51,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onOpenConfig: { [weak self] in self?.openConfig() },
             onQuit: { NSApp.terminate(nil) }
         ))
+    }
+
+    /// 设置权限服务器
+    private func setupPermissionServer() {
+        permissionServer.onPermissionRequest = { [weak self] permission in
+            DispatchQueue.main.async {
+                AgentPermissionWindowController.shared.showPermission(permission)
+            }
+        }
+
+        do {
+            try permissionServer.start()
+            print("[AppDelegate] Permission server started on port \(permissionServer.port ?? 0)")
+        } catch {
+            print("[AppDelegate] Failed to start permission server: \(error)")
+        }
+    }
+
+    /// 处理权限窗口关闭通知
+    @objc private func handlePermissionWindowClosed(_ notification: Notification) {
+        guard let permissionId = notification.userInfo?["permissionId"] as? UUID else { return }
+
+        // 找到对应的权限并拒绝
+        if let permission = permissionServer.pendingPermissions.first(where: { $0.id == permissionId }) {
+            permission.responseHandler?(PermissionDecision(behavior: "deny", message: "Window closed"))
+            permissionServer.pendingPermissions.removeAll { $0.id == permissionId }
+        }
     }
     
     @objc private func togglePopover() {

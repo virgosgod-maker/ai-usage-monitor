@@ -21,6 +21,10 @@ final class ConfigManager: ObservableObject {
     @Published var autoRefreshInterval: TimeInterval = 300  // 5 minutes
     @Published var autoRefreshStartHour: Int = 9
     @Published var autoRefreshEndHour: Int = 22
+
+    // Agent permission settings
+    @Published var agentAutoApproveEnabled: Bool = false
+    @Published var agentAutoApproveTools: [String] = []
     
     // Prices (RMB per million tokens)
     @Published var mimoPrices: [String: ModelPrices] = [
@@ -75,6 +79,13 @@ final class ConfigManager: ObservableObject {
         autoRefreshInterval = Double(kv["auto_refresh_interval"] ?? "300") ?? 300
         autoRefreshStartHour = Int(kv["auto_refresh_start_hour"] ?? "9") ?? 9
         autoRefreshEndHour = Int(kv["auto_refresh_end_hour"] ?? "22") ?? 22
+
+        // Agent permission settings
+        agentAutoApproveEnabled = kv["agent_auto_approve_enabled"] == "true"
+        if let raw = kv["agent_auto_approve_tools"], let data = raw.data(using: .utf8),
+           let parsed = try? JSONDecoder().decode([String].self, from: data) {
+            agentAutoApproveTools = parsed
+        }
         
         if let raw = kv["mimo_prices"], let data = raw.data(using: .utf8),
            let parsed = try? JSONDecoder().decode([String: ModelPrices].self, from: data) {
@@ -144,6 +155,13 @@ final class ConfigManager: ObservableObject {
         lines.append("# ── Tab 显示顺序 ──")
         lines.append("tab_order=\(tabOrder)")
         lines.append("")
+        lines.append("# ── Agent 权限设置 ──")
+        lines.append("agent_auto_approve_enabled=\(agentAutoApproveEnabled)")
+        if let toolsData = try? JSONEncoder().encode(agentAutoApproveTools),
+           let toolsStr = String(data: toolsData, encoding: .utf8) {
+            lines.append("agent_auto_approve_tools=\(toolsStr)")
+        }
+        lines.append("")
         
         let content = lines.joined(separator: "\n")
         try? content.write(to: billingFile, atomically: true, encoding: .utf8)
@@ -175,6 +193,12 @@ final class ConfigManager: ObservableObject {
             case "deepseek_auth_token": self?.deepseekAuthToken = value
             case "deepseek_cookie": self?.deepseekCookie = value
             case "mimo_current_plan": self?.mimoCurrentPlan = value
+            case "agent_auto_approve_enabled": self?.agentAutoApproveEnabled = (value == "true")
+            case "agent_auto_approve_tools":
+                if let data = value.data(using: .utf8),
+                   let parsed = try? JSONDecoder().decode([String].self, from: data) {
+                    self?.agentAutoApproveTools = parsed
+                }
             default: break
             }
         }

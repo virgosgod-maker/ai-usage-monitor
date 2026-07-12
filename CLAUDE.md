@@ -14,14 +14,16 @@ macOS 菜单栏小工具，用于查看 MiMo 和 DeepSeek 的 AI 用量报告。
 ```
 Sources/
 ├── App.swift                          # 入口 @main
-├── AppDelegate.swift                  # 菜单栏、窗口管理
+├── AppDelegate.swift                  # 菜单栏、窗口管理、权限服务器
 ├── Models/
-│   └── UsageModels.swift              # 数据模型、API 响应、辅助函数
+│   ├── UsageModels.swift              # 数据模型、API 响应、辅助函数
+│   └── AgentPermissionModels.swift    # Agent 权限请求/响应模型
 ├── Services/
 │   ├── ConfigManager.swift            # 配置持久化（~/Library/Application Support/AIUsageMonitor/billing.txt）
 │   ├── NetworkService.swift           # MiMo/DeepSeek API 请求
 │   ├── NotificationManager.swift      # 费用预警通知
-│   └── RefreshManager.swift           # 自动刷新 + 活跃时段
+│   ├── RefreshManager.swift           # 自动刷新 + 活跃时段
+│   └── AgentPermissionServer.swift    # HTTP 服务器，接收 Claude Code 权限请求
 └── Views/
     ├── MenuPopoverView.swift          # 菜单栏弹出菜单
     ├── ReportView.swift               # 主报告窗口 + Tab 切换
@@ -29,7 +31,9 @@ Sources/
     ├── ChartComponents.swift          # 图表、统计卡片、明细表
     ├── LoginWebView.swift             # WKWebView 登录窗口
     ├── ConfigEditorView.swift         # 配置编辑器
-    └── GlassTheme.swift               # 主题颜色
+    ├── GlassTheme.swift               # 主题颜色
+    ├── AgentPermissionView.swift      # Agent 权限弹窗 UI
+    └── AgentPermissionWindowController.swift  # 权限弹窗窗口控制器
 ```
 
 ## API 接口
@@ -159,6 +163,58 @@ for (name, annualCredits) in sorted descending {
 - `auto_refresh_interval` — 刷新间隔（秒）
 - `auto_refresh_start_hour` — 活跃时段开始
 - `auto_refresh_end_hour` — 活跃时段结束
+
+## Agent 权限管理功能
+
+### 功能概述
+
+本项目支持拦截 Claude Code 的权限请求，提供弹窗通知和自动放行功能。
+
+### 工作原理
+
+1. **HTTP 服务器**：应用启动时在 `127.0.0.1:23333` 启动 HTTP 服务器
+2. **接收请求**：Claude Code 通过 hook 发送 `POST /permission` 请求
+3. **弹窗通知**：显示权限请求详情，用户可选择允许/拒绝
+4. **自动放行**：配置开启后自动批准指定工具的权限请求
+
+### Claude Code 配置
+
+在 `~/.claude/settings.json` 中添加：
+
+```json
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:23333/permission",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### 配置项
+
+| 配置键 | 说明 | 默认值 |
+|--------|------|--------|
+| `agent_auto_approve_enabled` | 启用自动放行 | `false` |
+| `agent_auto_approve_tools` | 自动放行工具列表（JSON 数组） | `[]` |
+
+### 支持的工具
+
+- `Bash` - 执行命令
+- `Write` / `Edit` - 文件写入/编辑
+- `Read` - 文件读取
+- `Grep` / `Glob` - 搜索
+- `AskUserQuestion` - 用户输入（elicitation）
+- `ExitPlanMode` - 退出计划模式
 
 ## 已知问题与注意事项
 
