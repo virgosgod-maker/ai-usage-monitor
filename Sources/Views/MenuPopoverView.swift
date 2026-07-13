@@ -11,16 +11,12 @@ struct MenuPopoverView: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                Image(systemName: "chart.bar.fill")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.blue)
-                Text("AI Usage Monitor")
-                    .font(.system(size: 13, weight: .semibold))
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
+            Text("📊 AI Usage Monitor")
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
             
             Divider()
             
@@ -40,7 +36,7 @@ struct MenuPopoverView: View {
             menuItem(id: "quit", icon: "power", title: "退出", isDestructive: true, action: onQuit)
         }
         .padding(.bottom, 8)
-        .frame(width: 230)
+        .frame(minWidth: 200)
     }
     
     private func menuItem(id: String, icon: String, title: String, shortcut: String? = nil, isDestructive: Bool = false, action: @escaping () -> Void) -> some View {

@@ -2,20 +2,15 @@ import SwiftUI
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var statusItem: NSStatusItem!
-    private var popover: NSPopover!
-    private var reportWindowController: NSWindowController?
+    var reportWindowController: NSWindowController?
     private var loginWindows: [String: NSWindowController] = [:]
     private var configWindowController: NSWindowController?
     private let permissionServer = AgentPermissionServer()
-    
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        setupStatusItem()
-        setupPopover()
         setupPermissionServer()
 
-        // 监听权限窗口关闭通知
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handlePermissionWindowClosed(_:)),
@@ -23,37 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
     }
-    
-    private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem.button {
-            if let img = NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: "AI Usage") {
-                img.isTemplate = true
-                img.size = NSSize(width: 16, height: 16)
-                button.image = img
-            } else {
-                button.title = "📊"
-            }
-            button.action = #selector(togglePopover)
-            button.target = self
-        }
-    }
-    
-    private func setupPopover() {
-        popover = NSPopover()
-        popover.contentSize = NSSize(width: 240, height: 260)
-        popover.behavior = .transient
-        popover.animates = true
-        popover.contentViewController = NSHostingController(rootView: MenuPopoverView(
-            onOpenReport: { [weak self] in self?.openReport() },
-            onOpenMimoLogin: { [weak self] in self?.openLogin(provider: "mimo") },
-            onOpenDeepSeekLogin: { [weak self] in self?.openLogin(provider: "deepseek") },
-            onOpenConfig: { [weak self] in self?.openConfig() },
-            onQuit: { NSApp.terminate(nil) }
-        ))
-    }
 
-    /// 设置权限服务器
+    // MARK: - Permission Server
+
     private func setupPermissionServer() {
         permissionServer.onPermissionRequest = { [weak self] permission in
             DispatchQueue.main.async {
@@ -69,29 +36,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 处理权限窗口关闭通知
     @objc private func handlePermissionWindowClosed(_ notification: Notification) {
         guard let permissionId = notification.userInfo?["permissionId"] as? UUID else { return }
-
-        // 找到对应的权限并拒绝
         if let permission = permissionServer.pendingPermissions.first(where: { $0.id == permissionId }) {
             permission.responseHandler?(PermissionDecision(behavior: "deny", message: "Window closed"))
             permissionServer.pendingPermissions.removeAll { $0.id == permissionId }
         }
     }
-    
-    @objc private func togglePopover() {
-        guard let button = statusItem.button else { return }
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-    
+
+    // MARK: - Window Management
+
     func openReport() {
-        popover.performClose(nil)
         if let wc = reportWindowController, wc.window?.isVisible == true {
             wc.window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -108,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        window.backgroundColor = nil  // let system decide
+        window.backgroundColor = nil
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
             self?.reportWindowController = nil
         }
@@ -117,9 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wc.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-    
+
     func openLogin(provider: String) {
-        popover.performClose(nil)
         if let wc = loginWindows[provider], wc.window?.isVisible == true {
             wc.window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -147,9 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wc.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-    
+
     func openConfig() {
-        popover.performClose(nil)
         if let wc = configWindowController, wc.window?.isVisible == true {
             wc.window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
