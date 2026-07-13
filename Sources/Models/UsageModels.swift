@@ -322,7 +322,8 @@ func calcWeekCost(dailyData: [String: DayAggregate]) -> (thisWeek: Double, lastW
         if let day = dailyData[fmt.string(from: d)] {
             thisWeekCost += day.cost
         }
-        d = cal.date(byAdding: .day, value: 1, to: d)!
+        guard let next = cal.date(byAdding: .day, value: 1, to: d) else { break }
+        d = next
     }
 
     // 上周累计：周一到周日（完整一周）
@@ -332,7 +333,8 @@ func calcWeekCost(dailyData: [String: DayAggregate]) -> (thisWeek: Double, lastW
         if let day = dailyData[fmt.string(from: d)] {
             lastWeekCost += day.cost
         }
-        d = cal.date(byAdding: .day, value: 1, to: d)!
+        guard let next = cal.date(byAdding: .day, value: 1, to: d) else { break }
+        d = next
     }
 
     return (thisWeekCost, lastWeekCost)
