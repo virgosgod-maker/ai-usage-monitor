@@ -7,14 +7,15 @@ macOS 菜单栏小工具，用于查看 MiMo 和 DeepSeek 的 AI 用量报告。
 - 平台：macOS 14.0+（Sonoma）
 - 语言：Swift 5.9 / SwiftUI
 - 构建：XcodeGen + Xcode
+- 菜单栏：SwiftUI `MenuBarExtra` API（macOS 13+）
 - 原型参考：`/Users/mango/work/ai/code/clawd-on-desk/report/billing.js`
 
 ## 项目结构
 
 ```
 Sources/
-├── App.swift                          # 入口 @main
-├── AppDelegate.swift                  # 菜单栏、窗口管理、权限服务器
+├── App.swift                          # 入口 @main + MenuBarExtra 菜单栏
+├── AppDelegate.swift                  # 窗口管理、权限服务器
 ├── Models/
 │   ├── UsageModels.swift              # 数据模型、API 响应、辅助函数
 │   └── AgentPermissionModels.swift    # Agent 权限请求/响应模型
@@ -25,7 +26,7 @@ Sources/
 │   ├── RefreshManager.swift           # 自动刷新 + 活跃时段
 │   └── AgentPermissionServer.swift    # HTTP 服务器，接收 Claude Code 权限请求
 └── Views/
-    ├── MenuPopoverView.swift          # 菜单栏弹出菜单
+    ├── MenuPopoverView.swift          # 菜单栏弹出菜单（MenuBarExtra 内容）
     ├── ReportView.swift               # 主报告窗口 + Tab 切换
     ├── ReportViewModel.swift          # 报告数据加载
     ├── ChartComponents.swift          # 图表、统计卡片、明细表
@@ -164,6 +165,11 @@ for (name, annualCredits) in sorted descending {
 - `auto_refresh_start_hour` — 活跃时段开始
 - `auto_refresh_end_hour` — 活跃时段结束
 
+## Bundle ID
+
+- **当前：** `com.mango.ai-usage-monitor`
+- **旧（已废弃）：** `com.aiusage.monitor` — 被 macOS Launch Services 污染，不可用
+
 ## Agent 权限管理功能
 
 ### 功能概述
@@ -224,7 +230,14 @@ for (name, annualCredits) in sorted descending {
 
 3. **模型名匹配** — `calcMimoCredits` 按 model 字段查找价格表，如果 API 返回的 model 名与价格表 key 不匹配，会使用默认值。
 
-4. **菜单栏图标** — 使用 SF Symbols `chart.bar.fill`，不依赖 Assets.xcassets 中的 MenuBarIcon。
+4. **菜单栏图标** — 使用 SwiftUI `MenuBarExtra` API（macOS 13+），label 为 `Image(systemName: "chart.bar.fill")`。不再使用 `NSStatusBar`，因为 macOS 26 Tahoe 对 Launch Services 缓存污染敏感。
+
+5. **Bundle ID 缓存污染** — 旧 bundle ID `com.aiusage.monitor` 曾被 macOS 系统"拉黑"，导致 `NSStatusBar` 创建的 status item 不渲染。原因是多次编译产生多个路径记录（废纸篓、build 目录、DerivedData），code signature 不一致触发系统安全机制。**解决：** 换成新 bundle ID `com.mango.ai-usage-monitor`。以后如果菜单栏图标不显示，检查 Launch Services 是否有残留：
+   ```bash
+   /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -dump 2>/dev/null | grep "path:.*AI Usage"
+   # 有多个路径 → 清理多余路径
+   /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -u "<多余路径>"
+   ```
 
 ## 已修复的 Bug
 
@@ -242,3 +255,11 @@ for (name, annualCredits) in sorted descending {
 **问题：** XcodeGen 生成的项目缺少 `PBXResourcesBuildPhase`，`Assets.xcassets` 不会被编译。
 
 **修复：** 每次 `xcodegen generate` 后需要手动修补 `project.pbxproj`，添加 `Assets.xcassets` 的 `PBXFileReference`、`PBXBuildFile` 和 `PBXResourcesBuildPhase`。
+
+### 4. 菜单栏图标不显示（macOS 26 Tahoe）
+**问题：** 旧 bundle ID `com.aiusage.monitor` 被 macOS Launch Services 缓存"拉黑"，`NSStatusBar` 和 SwiftUI `MenuBarExtra` 都无法渲染 status item。系统检测到同一 bundle ID 对应多个不同 code signature 的注册记录（废纸篓、build 目录等），判定身份不可信。
+
+**修复：**
+1. Bundle ID 改为 `com.mango.ai-usage-monitor`
+2. 从 `NSStatusBar` 切换到 SwiftUI `MenuBarExtra` API（更可靠）
+3. 清理旧 bundle ID 的 Launch Services 残留记录

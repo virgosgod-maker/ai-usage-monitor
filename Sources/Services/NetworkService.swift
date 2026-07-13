@@ -244,10 +244,6 @@ final class NetworkService {
             let consumedStr = item.consumedAmount ?? ""
             let consumed = Double(consumedStr) ?? 0
             let cost = consumedStr.isEmpty ? tokenCost : consumed
-            // DEBUG
-            if idx < 3 {
-                print("[MiMo Plan #\(idx)] consumed=\(consumedStr) tokenCost=\(tokenCost) → cost=\(cost) | totalToken=\(item.totalToken ?? 0) hit=\(ch) miss=\(cm) out=\(out)")
-            }
             // credits = RMB / 每积分单价
             let cpc = config.mimoCostPerCredit
             let credits = cpc > 0 ? cost / cpc : 0
@@ -260,12 +256,8 @@ final class NetworkService {
     }
     
     private func mapMimoPaygItems(_ items: [MimoUsageItem]) -> [DailyUsageRecord] {
-        items.enumerated().map { idx, item in
-            // DEBUG: 打印前3条原始值
-            if idx < 3 {
-                print("[MiMo PayG #\(idx)] consumedAmount=\(item.consumedAmount ?? "nil") totalToken=\(item.totalToken ?? 0) hit=\(item.inputHitToken ?? 0) miss=\(item.inputMissToken ?? 0) out=\(item.outputToken ?? 0)")
-            }
-            return DailyUsageRecord(date: item.date ?? "", model: item.model ?? "", totalTokens: item.totalToken ?? 0,
+        items.map { item in
+            DailyUsageRecord(date: item.date ?? "", model: item.model ?? "", totalTokens: item.totalToken ?? 0,
                 cacheHit: item.inputHitToken ?? 0, cacheMiss: item.inputMissToken ?? 0, outputTokens: item.outputToken ?? 0,
                 requests: item.requestCount ?? 0, cost: Double(item.consumedAmount ?? "0") ?? 0, credits: 0)
         }
