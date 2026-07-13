@@ -163,14 +163,35 @@ class AgentPermissionServer {
 
         // 创建待处理权限
         let pending = PendingPermission(request: permissionRequest) { [weak self] decision in
-            let response = AgentPermissionResponse(
-                hookSpecificOutput: HookSpecificOutput(
-                    hookEventName: "PermissionRequest",
-                    decision: decision
-                )
-            )
-            if let responseData = try? JSONEncoder().encode(response) {
-                self?.sendHTTPResponse(status: 200, body: String(data: responseData, encoding: .utf8) ?? "", on: connection)
+            // 手动构建 JSON 响应，确保 updatedInput 正确编码
+            var responseDict: [String: Any] = [
+                "hookSpecificOutput": [
+                    "hookEventName": "PermissionRequest",
+                    "decision": [
+                        "behavior": decision.behavior
+                    ]
+                ]
+            ]
+
+            if let message = decision.message {
+                var decisionDict = responseDict["hookSpecificOutput"] as! [String: Any]
+                var decision = decisionDict["decision"] as! [String: Any]
+                decision["message"] = message
+                decisionDict["decision"] = decision
+                responseDict["hookSpecificOutput"] = decisionDict
+            }
+
+            if let updatedInput = decision.updatedInput {
+                var decisionDict = responseDict["hookSpecificOutput"] as! [String: Any]
+                var decision = decisionDict["decision"] as! [String: Any]
+                decision["updatedInput"] = updatedInput
+                decisionDict["decision"] = decision
+                responseDict["hookSpecificOutput"] = decisionDict
+            }
+
+            if let responseData = try? JSONSerialization.data(withJSONObject: responseDict),
+               let jsonString = String(data: responseData, encoding: .utf8) {
+                self?.sendHTTPResponse(status: 200, body: jsonString, on: connection)
             } else {
                 self?.sendHTTPResponse(status: 500, body: "Internal Error", on: connection)
             }
@@ -186,6 +207,7 @@ class AgentPermissionServer {
         }
 
         // 添加到待处理列表并通知
+        print("[AgentPermissionServer] Showing popup for: \(permissionRequest.toolName)")
         DispatchQueue.main.async { [weak self] in
             self?.pendingPermissions.append(pending)
             self?.onPermissionRequest?(pending)

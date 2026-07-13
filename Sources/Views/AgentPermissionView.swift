@@ -28,7 +28,6 @@ struct AgentPermissionView: View {
             buttonSection
         }
         .frame(width: 420)
-        .background(.ultraThinMaterial)
     }
 
     // MARK: - Header
@@ -323,7 +322,6 @@ struct ElicitationPermissionView: View {
             .padding(.vertical, 12)
         }
         .frame(width: 420)
-        .background(.ultraThinMaterial)
     }
 }
 

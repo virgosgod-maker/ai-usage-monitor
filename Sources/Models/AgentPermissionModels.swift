@@ -118,18 +118,25 @@ struct PermissionRule: Codable {
 // MARK: - Permission Response (to Claude Code)
 
 /// Claude Code 权限响应
-struct AgentPermissionResponse: Codable {
+struct AgentPermissionResponse {
     let hookSpecificOutput: HookSpecificOutput
 }
 
-struct HookSpecificOutput: Codable {
+struct HookSpecificOutput {
     let hookEventName: String
     let decision: PermissionDecision
 }
 
-struct PermissionDecision: Codable {
+struct PermissionDecision {
     let behavior: String  // "allow" or "deny"
     let message: String?
+    let updatedInput: [String: Any]?
+
+    init(behavior: String, message: String? = nil, updatedInput: [String: Any]? = nil) {
+        self.behavior = behavior
+        self.message = message
+        self.updatedInput = updatedInput
+    }
 }
 
 // MARK: - Internal Models
@@ -159,11 +166,18 @@ class PendingPermission: ObservableObject, Identifiable {
     /// elicitation 问题列表
     var elicitationQuestions: [ElicitationQuestion] {
         guard isElicitation else { return [] }
-        guard let questions = request.toolInput["questions"] as? [[String: Any]] else {
+
+        // 从 AnyCodable 提取 questions 数组
+        guard let questionsAny = request.toolInput["questions"]?.value,
+              let questionsArray = questionsAny as? [Any] else {
             return []
         }
-        return questions.compactMap { dict in
-            guard let question = dict["question"] as? String else { return nil }
+
+        return questionsArray.compactMap { item in
+            guard let dict = item as? [String: Any],
+                  let question = dict["question"] as? String else {
+                return nil
+            }
             return ElicitationQuestion(
                 question: question,
                 options: dict["options"] as? [String]

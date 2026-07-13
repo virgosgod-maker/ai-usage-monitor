@@ -51,8 +51,10 @@ class AgentPermissionWindowController {
         let window = createPermissionWindow(for: permission, contentViewController: hostingController)
 
         windows[permission.id] = window
-        window.makeKeyAndOrderFront(nil)
+        print("[AgentPermission] Showing popup for: \(permission.toolName)")
         NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFront(nil)
 
         // 播放通知声音
         NSSound.beep()
@@ -68,9 +70,10 @@ class AgentPermissionWindowController {
         window.title = "权限请求 - \(permission.toolName)"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        window.level = .floating
+        window.level = .statusBar
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor.windowBackgroundColor
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary]
 
         // 窗口大小
         let size = permission.isElicitation ? NSSize(width: 420, height: 400) : NSSize(width: 420, height: 250)
@@ -126,7 +129,12 @@ class AgentPermissionWindowController {
         }
         updatedInput["answers"] = answers
 
-        permission.responseHandler?(PermissionDecision(behavior: "allow", message: nil))
+        // 返回带 updatedInput 的响应
+        permission.responseHandler?(PermissionDecision(
+            behavior: "allow",
+            message: nil,
+            updatedInput: updatedInput
+        ))
         closeWindow(for: permission)
     }
 
