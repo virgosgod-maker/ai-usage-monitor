@@ -210,12 +210,8 @@ final class ReportViewModel: ObservableObject {
         mimoPlanAnomalies = network.detectAnomalies(dailyData: agg.dailyData, modelData: agg.modelData, totalCost: agg.totalCost)
         
         // Insight
-        var thisWeekCost: Double = 0, lastWeekCost: Double = 0
-        for i in 0..<7 {
-            thisWeekCost += agg.dailyData[dateStr(i)]?.cost ?? 0
-            lastWeekCost += agg.dailyData[dateStr(i + 7)]?.cost ?? 0
-        }
-        let weekChange = lastWeekCost > 0 ? (thisWeekCost - lastWeekCost) / lastWeekCost * 100 : (thisWeekCost > 0 ? 9999 : 0)
+        let weekCosts = calcWeekCost(dailyData: agg.dailyData)
+        let weekChange = weekCosts.lastWeek > 0 ? (weekCosts.thisWeek - weekCosts.lastWeek) / weekCosts.lastWeek * 100 : (weekCosts.thisWeek > 0 ? 9999 : 0)
         mimoPlanInsight = InsightData(
             weekChange: weekChange,
             weekTrend: weekChange > 5 ? .up : weekChange < -5 ? .down : .neutral,
@@ -290,13 +286,9 @@ final class ReportViewModel: ObservableObject {
         mimoPaygHitRate = hitRate
         mimoPaygMonthlyEstimate = dailyAvg * 22
         mimoPaygAnomalies = network.detectAnomalies(dailyData: agg.dailyData, modelData: agg.modelData, totalCost: agg.totalCost)
-        
-        var thisWeekCost: Double = 0, lastWeekCost: Double = 0
-        for i in 0..<7 {
-            thisWeekCost += agg.dailyData[dateStr(i)]?.cost ?? 0
-            lastWeekCost += agg.dailyData[dateStr(i + 7)]?.cost ?? 0
-        }
-        let weekChange = lastWeekCost > 0 ? (thisWeekCost - lastWeekCost) / lastWeekCost * 100 : (thisWeekCost > 0 ? 9999 : 0)
+
+        let weekCosts = calcWeekCost(dailyData: agg.dailyData)
+        let weekChange = weekCosts.lastWeek > 0 ? (weekCosts.thisWeek - weekCosts.lastWeek) / weekCosts.lastWeek * 100 : (weekCosts.thisWeek > 0 ? 9999 : 0)
         mimoPaygInsight = InsightData(
             weekChange: weekChange,
             weekTrend: weekChange > 5 ? .up : weekChange < -5 ? .down : .neutral,
@@ -372,13 +364,9 @@ final class ReportViewModel: ObservableObject {
         deepseekHitRate = hitRate
         deepseekMonthlyEstimate = dailyAvg * 22
         deepseekAnomalies = network.detectAnomalies(dailyData: agg.dailyData, modelData: agg.modelData, totalCost: agg.totalCost)
-        
-        var thisWeekCost: Double = 0, lastWeekCost: Double = 0
-        for i in 0..<7 {
-            thisWeekCost += agg.dailyData[dateStr(i)]?.cost ?? 0
-            lastWeekCost += agg.dailyData[dateStr(i + 7)]?.cost ?? 0
-        }
-        let weekChange = lastWeekCost > 0 ? (thisWeekCost - lastWeekCost) / lastWeekCost * 100 : (thisWeekCost > 0 ? 9999 : 0)
+
+        let weekCosts = calcWeekCost(dailyData: agg.dailyData)
+        let weekChange = weekCosts.lastWeek > 0 ? (weekCosts.thisWeek - weekCosts.lastWeek) / weekCosts.lastWeek * 100 : (weekCosts.thisWeek > 0 ? 9999 : 0)
         deepseekInsight = InsightData(
             weekChange: weekChange,
             weekTrend: weekChange > 5 ? .up : weekChange < -5 ? .down : .neutral,

@@ -293,6 +293,51 @@ func dateStr(_ daysAgo: Int) -> String {
     return fmt.string(from: d)
 }
 
+/// 计算周环比：本周（周一到今天）vs 上周（周一到周日）
+/// 返回 (thisWeekCost, lastWeekCost)
+func calcWeekCost(dailyData: [String: DayAggregate]) -> (thisWeek: Double, lastWeek: Double) {
+    let cal = Calendar.current
+    let today = Date()
+
+    // 找到本周一
+    let weekday = cal.component(.weekday, from: today)
+    // weekday: 1=周日, 2=周一, ..., 7=周六
+    let daysFromMonday = weekday == 1 ? 6 : weekday - 2
+    guard let thisMonday = cal.date(byAdding: .day, value: -daysFromMonday, to: today) else {
+        return (0, 0)
+    }
+
+    // 找到上周一
+    guard let lastMonday = cal.date(byAdding: .day, value: -7, to: thisMonday) else {
+        return (0, 0)
+    }
+
+    let fmt = DateFormatter()
+    fmt.dateFormat = "yyyy-MM-dd"
+
+    // 本周累计：周一到今天
+    var thisWeekCost: Double = 0
+    var d = thisMonday
+    while d <= today {
+        if let day = dailyData[fmt.string(from: d)] {
+            thisWeekCost += day.cost
+        }
+        d = cal.date(byAdding: .day, value: 1, to: d)!
+    }
+
+    // 上周累计：周一到周日（完整一周）
+    var lastWeekCost: Double = 0
+    d = lastMonday
+    for _ in 0..<7 {
+        if let day = dailyData[fmt.string(from: d)] {
+            lastWeekCost += day.cost
+        }
+        d = cal.date(byAdding: .day, value: 1, to: d)!
+    }
+
+    return (thisWeekCost, lastWeekCost)
+}
+
 func formatTokens(_ n: Int) -> String {
     let m = Double(n) / 1_000_000
     if m >= 1000 {
